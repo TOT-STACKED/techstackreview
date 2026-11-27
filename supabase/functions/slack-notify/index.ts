@@ -10,6 +10,12 @@
 //
 // Both stages now also raise or update a Lead in Zoho CRM via ../_shared/zoho.ts.
 //
+// 2026-10-14: the Airtable leg now finds an existing Master View record by
+// Contact Email and completes it instead of always creating a new one. The
+// stack-review-lead function creates that record the moment someone finishes
+// step 1 of the form, so without this every finished review was a duplicate.
+// On update it fills blank fields only and never moves Source or Lead Status.
+//
 // Required env vars (via `supabase secrets set`):
 //   - SLACK_WEBHOOK_URL:        Slack incoming webhook URL
 //   - WEBHOOK_SECRET:           shared secret, presented as `Authorization: Bearer <secret>`
@@ -75,6 +81,7 @@ const AIRTABLE_FIELDS = {
   source:        "fldMgrGbR7iFwSxij", // singleSelect — tag every Stack Review lead "Tech Check"
   date:          "fldRND3uaiduLQouI", // date
   leadStatus:    "fldf4TNAglyB9s2gP", // singleSelect — every new lead enters at "MAL"
+  notes:         "fldMl5guDipzNfYkN", // TOT Notes — completion note appended here
 };
 
 // Map the form's raw venue_type → the Master View "Vertical" dropdown options.
@@ -99,7 +106,27 @@ const VERTICAL_TO_ZOHO: Record<string, string> = {
   other: "Other",
 };
 
+// Find the newest Master View record with this Contact Email, or null.
+async function findAirtableLeadByEmail(email: string) {
+  const safe = email.toLowerCase().replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+  const formula = `LOWER({Contact Email})='${safe}'`;
+  const url =
+    `https://api.airtable.com/v0/${AIRTABLE_BASE_ID}/${AIRTABLE_TABLE_ID}` +
+    `?maxRecords=1&returnFieldsByFieldId=true` +
+    `&filterByFormula=${encodeURIComponent(formula)}` +
+    `&sort%5B0%5D%5Bfield%5D=${encodeURIComponent("Created Data")}` +
+    `&sort%5B0%5D%5Bdirection%5D=desc`;
+  const res = await fetch(url, { headers: { Authorization: `Bearer ${AIRTABLE_API_KEY}` } });
+  if (!res.ok) {
+    throw new Error(`Airtable lookup HTTP ${res.status}: ${await res.text().catch(() => "")}`);
+  }
+  const j = await res.json();
+  return j?.records?.[0] ?? null;
+}
+
 // Forward contact details (only) to the Master Lead Sheet in Airtable.
+// Completes an existing record for the same email (e.g. the one
+// stack-review-lead made at step 1) or creates a new one.
 // Best-effort, non-blocking — Slack + portal sync are unaffected if this fails.
 async function forwardToAirtable(r: any) {
   if (!AIRTABLE_API_KEY) return;
@@ -125,26 +152,64 @@ async function forwardToAirtable(r: any) {
   // Nothing useful to write (e.g. honeypot/empty record) — skip.
   if (!fields[AIRTABLE_FIELDS.contactEmail] && !fields[AIRTABLE_FIELDS.businessName]) return;
 
+  const today = new Date().toISOString().slice(0, 10);
+  const completedNote = `Completed Stack Review ${today}: score ${r.score ?? "?"}/100.`;
+
   try {
-    const res = await fetch(
-      `https://api.airtable.com/v0/${AIRTABLE_BASE_ID}/${AIRTABLE_TABLE_ID}`,
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${AIRTABLE_API_KEY}`,
-          "Content-Type": "application/json",
+    let existing: any = null;
+    if (r.email) {
+      try {
+        existing = await findAirtableLeadByEmail(String(r.email));
+      } catch (e) {
+        // Lookup failed: fall back to the old behaviour (create) rather than lose the lead.
+        console.error("[airtable] lookup failed, creating a new record", e);
+      }
+    }
+
+    let res: Response;
+    if (existing) {
+      const have = existing.fields || {};
+      const update: Record<string, string> = {};
+      for (const [id, val] of Object.entries(fields)) {
+        // Never move an existing lead's Source or pipeline position.
+        if (id === AIRTABLE_FIELDS.source || id === AIRTABLE_FIELDS.leadStatus) continue;
+        // Fill blanks only; never overwrite what the team has already got.
+        if (!have[id]) update[id] = val;
+      }
+      update[AIRTABLE_FIELDS.notes] = [have[AIRTABLE_FIELDS.notes], completedNote].filter(Boolean).join("\n");
+      res = await fetch(
+        `https://api.airtable.com/v0/${AIRTABLE_BASE_ID}/${AIRTABLE_TABLE_ID}/${existing.id}`,
+        {
+          method: "PATCH",
+          headers: {
+            Authorization: `Bearer ${AIRTABLE_API_KEY}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ fields: update, typecast: true }),
         },
-        // typecast lets Airtable resolve the "Tech Check" singleSelect option
-        // by name (it already exists, so no new option is created).
-        body: JSON.stringify({ records: [{ fields }], typecast: true }),
-      },
-    );
+      );
+    } else {
+      fields[AIRTABLE_FIELDS.notes] = completedNote;
+      res = await fetch(
+        `https://api.airtable.com/v0/${AIRTABLE_BASE_ID}/${AIRTABLE_TABLE_ID}`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${AIRTABLE_API_KEY}`,
+            "Content-Type": "application/json",
+          },
+          // typecast lets Airtable resolve the "Tech Check" singleSelect option
+          // by name (it already exists, so no new option is created).
+          body: JSON.stringify({ records: [{ fields }], typecast: true }),
+        },
+      );
+    }
     if (!res.ok) {
       const bodyText = await res.text().catch(() => "");
       console.error(`[airtable] forward failed ${res.status}: ${bodyText}`);
       await alertSyncFailure("airtable-forward", r, `HTTP ${res.status}: ${bodyText}`);
     } else {
-      console.error(`[airtable] lead forwarded: ${r.company ?? r.email ?? "?"}`);
+      console.error(`[airtable] lead ${existing ? "completed" : "forwarded"}: ${r.company ?? r.email ?? "?"}`);
     }
   } catch (e) {
     console.error("[airtable] forward threw", e);
