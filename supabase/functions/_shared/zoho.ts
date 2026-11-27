@@ -190,10 +190,22 @@ function mapFields(input: LeadInput): Record<string, unknown> {
     return f
 }
 
-/** Zoho rejects a Lead with no Last Name and treats Company as near-mandatory. */
+/**
+ * Zoho rejects a Lead with no Last Name and treats Company as near-mandatory.
+ *
+ * Forms with a single "Name" box (the Intelligence tech check) send the whole
+ * name as firstName with no lastName. Copying it into Last_Name as well gave
+ * Zoho "Jane Smith Jane Smith" (fixed 2026-11-27), so split it instead,
+ * and a lone name goes in Last_Name only.
+ */
 function names(input: LeadInput) {
-    const first = input.firstName?.trim()
-    const last = input.lastName?.trim()
+    let first = input.firstName?.trim() || ""
+    let last = input.lastName?.trim() || ""
+    if (first && !last) {
+        const parts = first.split(/\s+/)
+        last = parts.length > 1 ? parts.slice(1).join(" ") : parts[0]
+        first = parts.length > 1 ? parts[0] : ""
+    }
     return {
         ...(first ? { First_Name: first } : {}),
         Last_Name: last || first || input.email.split("@")[0],
@@ -278,7 +290,10 @@ export async function upsertLead(input: LeadInput): Promise<UpsertResult> {
         }
         // Repair a placeholder surname if we now have something better.
         const localPart = email.split("@")[0]
-        if (existing.Last_Name === localPart && n.Last_Name !== localPart) {
+        // Also repair the doubled "Jane Jane" names the old names() made.
+        const doubled = existing.First_Name && existing.First_Name === existing.Last_Name
+        if ((existing.Last_Name === localPart || doubled) && n.Last_Name !== localPart) {
+            if (doubled && !n.First_Name) payload.First_Name = null
             payload.Last_Name = n.Last_Name
             if (n.First_Name) payload.First_Name = n.First_Name
         }
