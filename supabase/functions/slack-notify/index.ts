@@ -246,6 +246,28 @@ function summarizeNps(productNps: any): { line: string; detractors: string[]; co
   return { line, detractors: detractorsList, count: entries.length };
 }
 
+// The form's team questions (staff comms + onboarding). The answers were
+// saved to submissions from the start but never shown here — added
+// 2026-12-04. Each field only appears when the operator answered it, so
+// older rows (knowledge base, no onboarding questions) still read cleanly.
+const yesNo = (v: unknown) => (v === true ? "Yes" : v === false ? "No" : null);
+
+function teamBlocks(r: any): any[] {
+  const fields = [
+    ["Training new staff", r.training_method],
+    ["Time to competence", r.time_to_competence],
+    ["WhatsApp for team comms", yesNo(r.uses_whatsapp)],
+    ["Team knowledge base", yesNo(r.has_knowledge_base)],
+  ]
+    .filter(([, v]) => v != null && String(v).trim() !== "")
+    .map(([label, v]) => ({ type: "mrkdwn", text: `*${label}*\n${v}` }));
+  if (!fields.length) return [];
+  return [
+    { type: "section", text: { type: "mrkdwn", text: "*Team & onboarding*" } },
+    { type: "section", fields },
+  ];
+}
+
 function buildSubmissionMessage(r: any) {
   const gaps = Array.isArray(r.gap_categories) ? r.gap_categories : [];
   const gapText = gaps.length ? gaps.join(", ") : "_complete stack, no peer gaps_";
@@ -288,6 +310,7 @@ function buildSubmissionMessage(r: any) {
       },
       { type: "section", text: { type: "mrkdwn", text: `*Top gap categories*\n${gapText}` } },
       ...npsBlocks,
+      ...teamBlocks(r),
       {
         type: "context",
         elements: [{ type: "mrkdwn", text: `Marketing consent: ${r.consent ? "✓ opted-in" : "✗ not opted-in"}  ·  submitted ${r.created_at ?? "just now"}` }],

@@ -530,6 +530,21 @@ function buildUserMessage(row: any, community: CommunityContext): string {
   }
   lines.push("");
 
+  // Staff onboarding answers (added to the form late Nov 2026). Saved on
+  // submissions.training_method / time_to_competence; until 2026-12-04 they
+  // never reached the review.
+  const trainingMethod = (row.training_method ?? "").toString().trim();
+  const timeToCompetence = (row.time_to_competence ?? "").toString().trim();
+  if (trainingMethod || timeToCompetence) {
+    lines.push("# Staff onboarding (operator's own answers)");
+    if (trainingMethod) lines.push(`- How new staff are trained: ${trainingMethod}`);
+    if (timeToCompetence) lines.push(`- Time for a new starter to be fully competent: ${timeToCompetence}`);
+    lines.push(
+      "Address these in the review: say what they mean for this operator (cost of slow onboarding, consistency across shifts/sites, reliance on shadowing) at the category level, tied to their Learning & Development and staff comms picks. Stay agnostic — no product directives.",
+    );
+    lines.push("");
+  }
+
   // -------------------------------------------------------------------------
   // Community context (Stacked Intelligence data)
   // -------------------------------------------------------------------------
