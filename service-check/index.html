@@ -109,7 +109,12 @@
   }
   .luma-link.btn-size { min-height: 64px; padding: 0 26px; font-size: 18px; }
   .luma-link.done { border-color: var(--line); color: var(--muted); pointer-events: none; }
-  @media (max-width: 520px) { .badge.luma { display: none; } }
+  @media (max-width: 520px) {
+    .badge.luma { display: none; }
+    .who { flex-wrap: wrap; }
+    .who .g-main { flex: 1 1 calc(100% - 64px); }
+    .who .luma-link { width: 100%; justify-content: center; }
+  }
   .chev { flex: none; color: var(--muted); font-size: 22px; }
   mark { background: none; color: var(--lilac); }
 
@@ -133,6 +138,8 @@
     padding: 16px 18px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel);
   }
   .who .g-name { font-size: 21px; }
+  .kind { display: flex; flex-wrap: wrap; gap: 10px; margin: -6px 0 22px; }
+  .kind-note { padding: 18px 0 6px; border-top: 1px solid var(--line); }
   .q { padding: 22px 0; border-top: 1px solid var(--line); }
   .q-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 14px; }
   .q-num { color: var(--lilac); font-weight: 600; font-size: 14px; letter-spacing: .06em; }
@@ -232,7 +239,7 @@
   <!-- 1. Find the guest -->
   <section class="screen wrap" id="sSearch" hidden>
     <h1>Win a trip to San Sebastián.</h1>
-    <p class="lede">Find your name, tell us three bits of tech you use, and <b>you're in the draw</b>. Takes 30 seconds.</p>
+    <p class="lede">Operators: find your name, tell us three bits of tech you use, and <b>you're in the draw</b>. Takes 30 seconds.</p>
     <div class="search">
       <input id="q" type="search" placeholder="Search name, email or company" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-label="Search the guest list">
       <div class="filters">
@@ -249,6 +256,11 @@
   <!-- 2. Three questions -->
   <section class="screen wrap" id="sQuestions" hidden>
     <div class="who" id="who"></div>
+    <div class="kind" role="group" aria-label="Who is this guest?">
+      <button class="chip" data-kind="op" aria-pressed="true">I run or work for a venue</button>
+      <button class="chip" data-kind="non" aria-pressed="false">Supplier, partner or other</button>
+    </div>
+    <p class="lede kind-note" id="nonOpNote" hidden>No questions for you. The San Sebastián draw is for operators only, so just tap <b>Check in</b>.</p>
     <div id="questions"></div>
     <div class="bar">
       <div class="wrap">
@@ -266,7 +278,7 @@
           <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
         </div>
         <div class="big" id="thanksTitle">You're in, <span>friend</span>.</div>
-        <p class="lede">You're entered into the draw to win a trip to <b>San Sebastián</b>. Good luck, and enjoy SERVICE.</p>
+        <p class="lede" id="thanksText">You're entered into the draw to win a trip to <b>San Sebastián</b>. Good luck, and enjoy SERVICE.</p>
         <div class="bar" style="position:static;background:none;padding:30px 0 0">
           <div class="wrap" style="justify-content:center;flex-wrap:wrap"><span id="thanksLuma"></span><button class="btn white" id="nextBtn">Next guest</button></div>
         </div>
@@ -282,7 +294,7 @@
   // ---- Config ---------------------------------------------------------------
   const API = "https://kohnakdevwfudzgfjmab.supabase.co/functions/v1/service-checkin";
   // Placeholder until Chris confirms the wording.
-  const TERMS = "One entry per guest. Winner drawn at random after the event and contacted by email. Terms apply.";
+  const TERMS = "Open to hospitality operators only. One entry per guest. Winner drawn at random after the event and contacted by email. Terms apply.";
 
   // Neutral, alphabetical, common UK hospitality providers. "Other" and "None" are added to every question.
   const QUESTIONS = [
@@ -311,6 +323,7 @@
   let current = null;               // selected guest
   let answers = {};                 // key -> "Lightspeed" | "None" | "Other"
   let others = {};                  // key -> free text
+  let isOperator = true;            // false: supplier/partner, enters the draw with no tech questions
   let idleTimer = null, thanksTimer = null;
 
   const $ = (id) => document.getElementById(id);
@@ -502,6 +515,7 @@
   // ---- Questions ---------------------------------------------------------------
   function openQuestions(g) {
     current = g; answers = {}; others = {};
+    setKind(!g.paid);                // paid ticket usually means not an operator
     const sub = [g.company, g.job_title].filter(Boolean).join(" · ") || maskEmail(g.email);
     $("who").innerHTML = `<span class="avatar">${esc(initials(g.name))}</span>
       <span class="g-main"><div class="g-name">${esc(g.name)}</div><div class="g-sub">${esc(sub)}</div></span>
@@ -521,6 +535,18 @@
     show("sQuestions");
     bumpIdle();
   }
+
+  function setKind(op) {
+    isOperator = op;
+    document.querySelectorAll("[data-kind]").forEach((b) => b.setAttribute("aria-pressed", String((b.dataset.kind === "op") === op)));
+    $("questions").hidden = !op;
+    $("nonOpNote").hidden = op;
+    updateSubmit();
+  }
+  document.querySelector(".kind").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-kind]");
+    if (b) { setKind(b.dataset.kind === "op"); bumpIdle(); }
+  });
 
   $("questions").addEventListener("click", (e) => {
     const chip = e.target.closest(".chip");
@@ -561,8 +587,9 @@
       b.querySelector(".tick").hidden = !ok;
       if (ok) n++;
     });
-    $("submitBtn").disabled = n < 3;
-    $("submitBtn").textContent = n < 3 ? `Answer ${3 - n} more` : "Enter the draw";
+    const ready = !isOperator || n === 3;
+    $("submitBtn").disabled = !ready;
+    $("submitBtn").textContent = !isOperator ? "Check in" : ready ? "Enter the draw" : `Answer ${3 - n} more`;
   }
 
   function bumpIdle() {
@@ -587,11 +614,17 @@
     try {
       await api("", {
         method: "POST",
-        body: JSON.stringify({ event: event.id, guest: current.id, epos: valueFor("epos"), inventory: valueFor("inventory"), workforce: valueFor("workforce") }),
+        body: JSON.stringify(isOperator
+          ? { event: event.id, guest: current.id, operator: true, epos: valueFor("epos"), inventory: valueFor("inventory"), workforce: valueFor("workforce") }
+          : { event: event.id, guest: current.id, operator: false }),
       });
       current.done = true;
       const first = current.name.split(" ")[0] || "friend";
-      $("thanksTitle").innerHTML = `You're in, <span>${esc(first)}</span>.`;
+      $("thanksTitle").innerHTML = isOperator ? `You're in, <span>${esc(first)}</span>.` : `Welcome, <span>${esc(first)}</span>.`;
+      $("thanksText").innerHTML = isOperator
+        ? "You're entered into the draw to win a trip to <b>San Sebastián</b>. Good luck, and enjoy SERVICE."
+        : "Thanks for coming. Enjoy SERVICE.";
+      $("terms").hidden = !isOperator;
       $("thanksLuma").innerHTML = lumaLink(current).replace("luma-link", "luma-link btn-size");
       show("sThanks");
       clearTimeout(idleTimer);
@@ -623,7 +656,7 @@
     ["Marcus Lee", "marcus@example.com", "Noodle Bar Ltd", "Head Chef"],
     ["Rachel Green", "rachel@example.com", "Urban Bakery", "Finance Manager"],
   ].map(([name, email, company, job_title], i) => ({ id: "gst-demo" + i, name, email, company, job_title, done: i === 2,
-    checked_in: i === 2 || i === 7, check_in_url: "https://luma.com/check-in/evt-demo?pk=g-demo" + i }));
+    checked_in: i === 2 || i === 7, paid: i === 1 || i === 6, check_in_url: "https://luma.com/check-in/evt-demo?pk=g-demo" + i }));
   async function demoApi(path, init) {
     await new Promise((r) => setTimeout(r, 250));
     if (path.includes("op=events")) return { events: [{ id: "evt-demo", name: "SERVICE (demo)", start_at: new Date().toISOString() }] };

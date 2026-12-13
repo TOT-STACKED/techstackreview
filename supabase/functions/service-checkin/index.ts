@@ -17,7 +17,11 @@
  * checked_in_at) but has no endpoint to write one. So the page offers the
  * guest's own Luma check-in link (what their QR code opens). On an iPad signed
  * in to Luma as an event host, that link checks them in.
- *   POST {event, guest, epos, inventory, workforce}
+ *   POST {event, guest, operator, epos, inventory, workforce}
+ *                                 operator=false (suppliers, partners: usually
+ *                                 paid tickets) just checks in: no tech
+ *                                 answers, and not in the draw (only
+ *                                 operators can win). Tagged non_operator.
  *                                 Saves the answers. The guest's details are
  *                                 read from Luma here, never trusted from the
  *                                 browser. Submitting again updates the row.
@@ -205,6 +209,8 @@ type Guest = {
     status: string
     checked_in: boolean
     check_in_url: string
+    paid: boolean
+    ticket_name: string
 }
 
 const COMPANY_RE = /(company|business|venue|organi[sz]ation|employer|restaurant|brand|operator|group|where do you work)/i
@@ -245,6 +251,7 @@ function toGuest(e: any, eventId: string): Guest | null {
     const first = String(g?.user_first_name ?? "").trim()
     const last = String(g?.user_last_name ?? "").trim()
     const name = String(g?.user_name ?? g?.name ?? "").trim() || [first, last].filter(Boolean).join(" ")
+    const tickets = (g?.event_tickets ?? []) as any[]
     let company = ""
     let job_title = ""
     for (const a of (g?.registration_answers ?? []) as any[]) {
@@ -267,6 +274,8 @@ function toGuest(e: any, eventId: string): Guest | null {
         checked_in: !!g?.checked_in_at ||
             ((g?.event_tickets ?? []) as any[]).some((t) => !!t?.checked_in_at),
         check_in_url: checkInUrl(String(g?.check_in_qr_code ?? ""), eventId),
+        paid: tickets.some((t) => Number(t?.amount ?? 0) > 0),
+        ticket_name: String(tickets[0]?.name ?? "").slice(0, 80),
     }
 }
 
@@ -358,10 +367,13 @@ Deno.serve(async (req) => {
             if (!body || typeof body !== "object") return json({ error: "bad body" }, 400, origin)
             const ev = await allowedEvent(str(body.event, 40))
             if (!ev) return json({ error: "unknown_event" }, 404, origin)
-            const epos = answer(body.epos)
-            const inventory = answer(body.inventory)
-            const workforce = answer(body.workforce)
-            if (!epos || !inventory || !workforce) return json({ error: "answer all three" }, 400, origin)
+            const operator = body.operator !== false
+            const epos = operator ? answer(body.epos) : ""
+            const inventory = operator ? answer(body.inventory) : ""
+            const workforce = operator ? answer(body.workforce) : ""
+            if (operator && (!epos || !inventory || !workforce)) {
+                return json({ error: "answer all three" }, 400, origin)
+            }
 
             const guestId = str(body.guest, 60)
             let guest = (await fetchGuests(ev.id)).find((g) => g.id === guestId)
@@ -376,10 +388,13 @@ Deno.serve(async (req) => {
                 guest_email: guest.email || null,
                 company: guest.company || null,
                 job_title: guest.job_title || null,
-                epos,
-                inventory,
-                workforce,
-                entered_draw: true,
+                guest_type: operator ? "operator" : "non_operator",
+                ticket_name: guest.ticket_name || null,
+                paid_ticket: guest.paid,
+                epos: epos || null,
+                inventory: inventory || null,
+                workforce: workforce || null,
+                entered_draw: operator,
                 updated_at: new Date().toISOString(),
             }
             const res = await db("service_tech_checks?on_conflict=event_id,luma_guest_id", {
