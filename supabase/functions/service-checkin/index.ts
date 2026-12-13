@@ -12,19 +12,19 @@
  *                                 company, job title, whether already done,
  *                                 whether checked in on Luma, and their Luma
  *                                 check-in link).
+ *   POST {event, guest, operator, epos, inventory, workforce}
+ *                                 Saves the answers. The guest's details are
+ *                                 read from Luma here, never trusted from the
+ *                                 browser. Submitting again updates the row.
+ *                                 operator=false (suppliers, partners: usually
+ *                                 paid tickets) just checks in: no tech
+ *                                 answers, and not in the draw (only
+ *                                 operators can win). Tagged non_operator.
  *
  * Luma check-in: Luma's public API can read check-ins (event_tickets[].
  * checked_in_at) but has no endpoint to write one. So the page offers the
  * guest's own Luma check-in link (what their QR code opens). On an iPad signed
  * in to Luma as an event host, that link checks them in.
- *   POST {event, guest, operator, epos, inventory, workforce}
- *                                 operator=false (suppliers, partners: usually
- *                                 paid tickets) just checks in: no tech
- *                                 answers, and not in the draw (only
- *                                 operators can win). Tagged non_operator.
- *                                 Saves the answers. The guest's details are
- *                                 read from Luma here, never trusted from the
- *                                 browser. Submitting again updates the row.
  *
  * Every request needs the staff PIN in the x-checkin-pin header. The guest
  * list is personal data, so without the PIN nothing is returned.
