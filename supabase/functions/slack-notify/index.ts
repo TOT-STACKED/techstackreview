@@ -20,7 +20,8 @@
 //   - SLACK_WEBHOOK_URL:        Slack incoming webhook URL
 //   - WEBHOOK_SECRET:           shared secret, presented as `Authorization: Bearer <secret>`
 //   - STACKCOLLECT_SUPABASE_URL (optional): portal Supabase base URL
-//   - STACKCOLLECT_SUPABASE_KEY (optional): portal anon key
+//   - STACKCOLLECT_SUPABASE_KEY (optional): portal anon key (legacy fallback)
+//   - TECHCHECK_INGEST_SECRET (optional): secret for Lovable's techcheck-ingest proxy; used when set
 //   - ZOHO_CLIENT_ID / ZOHO_CLIENT_SECRET / ZOHO_OWNER_IDS: see ../_shared/zoho.ts
 //
 // Deploy: supabase functions deploy slack-notify --no-verify-jwt
@@ -34,6 +35,21 @@ const SLACK_WEBHOOK_URL          = Deno.env.get("SLACK_WEBHOOK_URL");
 const WEBHOOK_SECRET             = Deno.env.get("WEBHOOK_SECRET");
 const STACKCOLLECT_SUPABASE_URL  = Deno.env.get("STACKCOLLECT_SUPABASE_URL");
 const STACKCOLLECT_SUPABASE_KEY  = Deno.env.get("STACKCOLLECT_SUPABASE_KEY");
+const TECHCHECK_INGEST_SECRET = Deno.env.get("TECHCHECK_INGEST_SECRET");
+// Dec 2026: the StackCollect tables are being locked to the public key. When
+// TECHCHECK_INGEST_SECRET is set, calls go through Lovable's techcheck-ingest
+// proxy (same table + query + body, secret in x-proxy-secret). Without it we
+// fall back to the old direct /rest/v1 call so nothing breaks mid-switch.
+const STACKCOLLECT_READY = !!STACKCOLLECT_SUPABASE_URL && !!(TECHCHECK_INGEST_SECRET || STACKCOLLECT_SUPABASE_KEY);
+function scUrl(tableAndQuery: string): string {
+  const base = TECHCHECK_INGEST_SECRET ? "/functions/v1/techcheck-ingest/" : "/rest/v1/";
+  return `${STACKCOLLECT_SUPABASE_URL}${base}${tableAndQuery}`;
+}
+function scHeaders(): Record<string, string> {
+  return TECHCHECK_INGEST_SECRET
+    ? { "x-proxy-secret": TECHCHECK_INGEST_SECRET, "Content-Type": "application/json" }
+    : { apikey: STACKCOLLECT_SUPABASE_KEY!, Authorization: `Bearer ${STACKCOLLECT_SUPABASE_KEY}`, "Content-Type": "application/json" };
+}
 const AIRTABLE_API_KEY           = Deno.env.get("AIRTABLE_API_KEY");
 // Alerts channel for silent sync failures. Was diagnosed Jul 2026 when Sprout
 // & Popeyes submissions never made it to the portal — the failures were only
@@ -481,21 +497,17 @@ const CATEGORY_LABEL: Record<string, string> = {
 };
 
 async function syncToStackcollect(r: any) {
-  if (!STACKCOLLECT_SUPABASE_URL || !STACKCOLLECT_SUPABASE_KEY) {
+  if (!STACKCOLLECT_READY) {
     // Loud warn instead of a silent early-return — this used to fail silently
     // and froze the Approved Reporting portal + marketplace tiles at whatever
     // data existed the moment the env vars went missing (Aug 14 2026 outage).
     console.warn(
-      `[stackcollect] SKIPPED fan-out: env missing (url=${!!STACKCOLLECT_SUPABASE_URL}, key=${!!STACKCOLLECT_SUPABASE_KEY}) for submission=${r?.id ?? "unknown"}`,
+      `[stackcollect] SKIPPED fan-out: env missing (url=${!!STACKCOLLECT_SUPABASE_URL}, key=${!!STACKCOLLECT_SUPABASE_KEY}, secret=${!!TECHCHECK_INGEST_SECRET}) for submission=${r?.id ?? "unknown"}`,
     );
     return;
   }
 
-  const headers = {
-    apikey: STACKCOLLECT_SUPABASE_KEY,
-    Authorization: `Bearer ${STACKCOLLECT_SUPABASE_KEY}`,
-    "Content-Type": "application/json",
-  };
+  const headers = scHeaders();
 
   const contactName = [r.first_name, r.last_name].filter(Boolean).join(" ").trim() || null;
   const biz = {
@@ -530,7 +542,7 @@ async function syncToStackcollect(r: any) {
   };
 
   try {
-    const bizRes = await fetch(`${STACKCOLLECT_SUPABASE_URL}/rest/v1/business_submissions`, {
+    const bizRes = await fetch(scUrl("business_submissions"), {
       method: "POST",
       headers: { ...headers, Prefer: "return=representation" },
       body: JSON.stringify(biz),
@@ -584,7 +596,7 @@ async function syncToStackcollect(r: any) {
     }
 
     if (entries.length > 0) {
-      const url = `${STACKCOLLECT_SUPABASE_URL}/rest/v1/tech_stack_entries`;
+      const url = scUrl("tech_stack_entries");
       // Legacy writes always go without the `nps` column — the portal's
       // tech_stack_entries table is the system of record for tools, not NPS.
       // NPS lands in the dedicated nps_scores table below.
@@ -638,7 +650,7 @@ async function syncToStackcollect(r: any) {
         external_id:      bizRow.id,
       }));
     if (npsRows.length > 0) {
-      const npsRes = await fetch(`${STACKCOLLECT_SUPABASE_URL}/rest/v1/nps_scores`, {
+      const npsRes = await fetch(scUrl("nps_scores"), {
         method: "POST",
         headers: { ...headers, Prefer: "return=minimal" },
         body: JSON.stringify(npsRows),

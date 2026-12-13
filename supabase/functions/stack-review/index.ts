@@ -59,6 +59,21 @@ const ESCALATION_EMAIL = "hello@wearestacked.io";
 // row keeps everything queryable from one place.
 const STACKCOLLECT_SUPABASE_URL = Deno.env.get("STACKCOLLECT_SUPABASE_URL");
 const STACKCOLLECT_SUPABASE_KEY = Deno.env.get("STACKCOLLECT_SUPABASE_KEY");
+const TECHCHECK_INGEST_SECRET = Deno.env.get("TECHCHECK_INGEST_SECRET");
+// Dec 2026: the StackCollect tables are being locked to the public key. When
+// TECHCHECK_INGEST_SECRET is set, calls go through Lovable's techcheck-ingest
+// proxy (same table + query + body, secret in x-proxy-secret). Without it we
+// fall back to the old direct /rest/v1 call so nothing breaks mid-switch.
+const STACKCOLLECT_READY = !!STACKCOLLECT_SUPABASE_URL && !!(TECHCHECK_INGEST_SECRET || STACKCOLLECT_SUPABASE_KEY);
+function scUrl(tableAndQuery: string): string {
+  const base = TECHCHECK_INGEST_SECRET ? "/functions/v1/techcheck-ingest/" : "/rest/v1/";
+  return `${STACKCOLLECT_SUPABASE_URL}${base}${tableAndQuery}`;
+}
+function scHeaders(): Record<string, string> {
+  return TECHCHECK_INGEST_SECRET
+    ? { "x-proxy-secret": TECHCHECK_INGEST_SECRET, "Content-Type": "application/json" }
+    : { apikey: STACKCOLLECT_SUPABASE_KEY!, Authorization: `Bearer ${STACKCOLLECT_SUPABASE_KEY}`, "Content-Type": "application/json" };
+}
 // Email the AI review to the operator on send. From address is on the
 // verified wearestacked.io Resend domain (SPF/DKIM/DMARC set up there).
 const RESEND_API_KEY = Deno.env.get("RESEND_API_KEY");
@@ -743,7 +758,7 @@ serve(async (req) => {
   // persist + operator email in case they didn't happen before (e.g. row
   // reviewed before that code shipped).
   if (row.ai_feedback && typeof row.ai_feedback === "string" && row.ai_feedback.length > 50) {
-    if (STACKCOLLECT_SUPABASE_URL && STACKCOLLECT_SUPABASE_KEY) {
+    if (STACKCOLLECT_READY) {
       persistReviewToPortal(row, row.ai_feedback).catch((e) =>
         console.error("[stack-review] portal persist (cached path) threw", e)
       );
@@ -859,7 +874,7 @@ serve(async (req) => {
   // canonical row by (email, business_name) within the last hour, since the
   // portal sync inserts almost immediately after the row lands in this
   // project.
-  if (STACKCOLLECT_SUPABASE_URL && STACKCOLLECT_SUPABASE_KEY) {
+  if (STACKCOLLECT_READY) {
     persistReviewToPortal(row, reviewText).catch((e) =>
       console.error("[stack-review] portal persist threw", e)
     );
@@ -1041,13 +1056,7 @@ function mdToSlackMrkdwn(md: string): string {
 // punctuation/whitespace variability; the time window guards against
 // matching an old row from a different submission with the same email.
 async function persistReviewToPortal(row: any, review: string) {
-  const baseUrl = STACKCOLLECT_SUPABASE_URL!;
-  const key = STACKCOLLECT_SUPABASE_KEY!;
-  const portalHeaders = {
-    apikey: key,
-    Authorization: `Bearer ${key}`,
-    "Content-Type": "application/json",
-  };
+  const portalHeaders = scHeaders();
 
   const email = (row.email ?? "").toString().trim().toLowerCase();
   if (!email) {
@@ -1071,7 +1080,7 @@ async function persistReviewToPortal(row: any, review: string) {
     `&limit=5`;
 
   const lookupRes = await fetch(
-    `${baseUrl}/rest/v1/business_submissions?${query}`,
+    scUrl(`business_submissions?${query}`),
     { headers: portalHeaders },
   );
   if (!lookupRes.ok) {
@@ -1100,7 +1109,7 @@ async function persistReviewToPortal(row: any, review: string) {
   // Write the review as plain text — `recommendations` is jsonb but PostgREST
   // accepts a JSON-encoded string value and stores it as a JSON string.
   const patchRes = await fetch(
-    `${baseUrl}/rest/v1/business_submissions?id=eq.${encodeURIComponent(match.id)}`,
+    scUrl(`business_submissions?id=eq.${encodeURIComponent(match.id)}`),
     {
       method: "PATCH",
       headers: { ...portalHeaders, Prefer: "return=minimal" },
