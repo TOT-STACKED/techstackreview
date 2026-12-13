@@ -12,7 +12,8 @@
  *                                 company, job title, whether already done,
  *                                 whether checked in on Luma, and their Luma
  *                                 check-in link).
- *   POST {event, guest, operator, epos, inventory, workforce}
+ *   POST {event, guest, operator, epos, inventory, workforce,
+ *         epos_score, inventory_score, workforce_score}
  *                                 Saves the answers. The guest's details are
  *                                 read from Luma here, never trusted from the
  *                                 browser. Submitting again updates the row.
@@ -20,6 +21,14 @@
  *                                 paid tickets) just checks in: no tech
  *                                 answers, and not in the draw (only
  *                                 operators can win). Tagged non_operator.
+ *
+ * Intelligence: each operator's answers and 0-10 scores are also written to
+ * public.submissions in the same shape as the Intelligence form (stack +
+ * product_nps). Its insert trigger then does what it does for the form:
+ * Slack, Airtable Master Lead Sheet and Zoho. A second submit updates that
+ * same submission (no second Slack post). If STACKCOLLECT_INGEST_URL and
+ * STACKCOLLECT_INGEST_SECRET are set, the scores are also sent to the
+ * StackCollect (Lovable) app so they count towards each product's score.
  *
  * Luma check-in: Luma's public API can read check-ins (event_tickets[].
  * checked_in_at) but has no endpoint to write one. So the page offers the
@@ -33,6 +42,9 @@
  *   CHECKIN_PIN            Staff PIN for the iPad. Use 6+ characters.
  *   LUMA_API_KEY_SERVICE   Luma API key for the SERVICE calendar. Falls back
  *                          to LUMA_API_KEY if the events are on that calendar.
+ *   STACKCOLLECT_INGEST_URL / STACKCOLLECT_INGEST_SECRET
+ *                          Optional. The Lovable ingest endpoint and its
+ *                          shared secret (sent as x-ingest-secret).
  *   CHECKIN_EVENT_IDS      Optional, comma-separated evt-... ids. When unset,
  *                          events on the calendar from 12h ago to 180 days
  *                          ahead are offered.
@@ -50,6 +62,8 @@ const EVENT_IDS = (Deno.env.get("CHECKIN_EVENT_IDS") ?? "")
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean)
+const INGEST_URL = Deno.env.get("STACKCOLLECT_INGEST_URL") ?? ""
+const INGEST_SECRET = Deno.env.get("STACKCOLLECT_INGEST_SECRET") ?? ""
 const LUMA = "https://public-api.luma.com"
 
 const ALLOWED_ORIGINS = [
@@ -322,6 +336,111 @@ function answer(v: unknown): string {
     return s
 }
 
+function score(v: unknown): number | null {
+    const n = typeof v === "number" ? v : typeof v === "string" && v !== "" ? Number(v) : NaN
+    return Number.isInteger(n) && n >= 0 && n <= 10 ? n : null
+}
+
+// Answers that aren't a product: kept in the stack as text, never scored.
+const NOT_A_PRODUCT = new Set(["None", "Built into my EPOS", "Spreadsheets"])
+
+/** One Intelligence-form stack category from a check-in answer. */
+function stackCategory(ans: string, sc: number | null) {
+    if (ans === "None") return { tools: [], other: "", none: true, nps: {} }
+    if (NOT_A_PRODUCT.has(ans)) return { tools: [], other: ans, none: false, nps: {} }
+    if (ans.startsWith("Other: ")) {
+        const name = ans.slice(7).trim()
+        return { tools: [], other: name, none: false, nps: sc === null ? {} : { [`__other__:${name}`]: sc } }
+    }
+    return { tools: [ans], other: "", none: false, nps: sc === null ? {} : { [ans]: sc } }
+}
+
+function productName(ans: string): string {
+    if (!ans || NOT_A_PRODUCT.has(ans)) return ""
+    return ans.startsWith("Other: ") ? ans.slice(7).trim() : ans
+}
+
+type Answers = { epos: string; inventory: string; workforce: string; epos_score: number | null; inventory_score: number | null; workforce_score: number | null }
+
+/** Insert (or update) the operator's Intelligence submission. Returns its id. */
+async function upsertSubmission(guest: Guest, a: Answers, existingId: string | null): Promise<string | null> {
+    const stack = {
+        pos: stackCategory(a.epos, a.epos_score),
+        inventory: stackCategory(a.inventory, a.inventory_score),
+        workforce: stackCategory(a.workforce, a.workforce_score),
+    }
+    const product_nps: Record<string, number> = {}
+    for (const [ans, sc] of [[a.epos, a.epos_score], [a.inventory, a.inventory_score], [a.workforce, a.workforce_score]] as const) {
+        const name = productName(ans)
+        if (name && sc !== null) product_nps[name] = sc
+    }
+    const vals = Object.values(product_nps)
+    const parts = guest.name.split(/\s+/).filter(Boolean)
+    const row = {
+        first_name: parts[0] ?? null,
+        last_name: parts.slice(1).join(" ") || null,
+        email: guest.email || null,
+        company: guest.company || null,
+        brand_trading_name: guest.company || null,
+        stack,
+        product_nps,
+        nps_avg: vals.length ? Math.round(vals.reduce((x, y) => x + y, 0) / vals.length) : null,
+        consent: false,
+    }
+    if (existingId) {
+        const res = await db(`submissions?id=eq.${existingId}`, {
+            method: "PATCH",
+            headers: { Prefer: "return=minimal" },
+            body: JSON.stringify(row),
+        })
+        if (res.ok) return existingId
+        console.error("[service-checkin] submission update failed", res.status, await res.text())
+        return existingId
+    }
+    const res = await db("submissions", {
+        method: "POST",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify(row),
+    })
+    if (!res.ok) {
+        console.error("[service-checkin] submission insert failed", res.status, await res.text())
+        return null
+    }
+    const [created] = (await res.json()) as { id: string }[]
+    return created?.id ?? null
+}
+
+/** Optional: hand the scores to StackCollect (Lovable) so they count towards each product's score. */
+async function sendToStackCollect(ev: EventInfo, guest: Guest, a: Answers, submissionId: string | null) {
+    if (!INGEST_URL || !INGEST_SECRET) return
+    const ratings = ([
+        ["pos", a.epos, a.epos_score],
+        ["inventory", a.inventory, a.inventory_score],
+        ["workforce", a.workforce, a.workforce_score],
+    ] as const)
+        .map(([category, ans, sc]) => ({ category, product: productName(ans), score: sc }))
+        .filter((r) => r.product && r.score !== null)
+    try {
+        const res = await fetch(INGEST_URL, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "x-ingest-secret": INGEST_SECRET },
+            body: JSON.stringify({
+                source: "service-checkin",
+                external_id: `service-checkin:${ev.id}:${guest.id}`,
+                submission_id: submissionId,
+                submitted_at: new Date().toISOString(),
+                event: { id: ev.id, name: ev.name },
+                contact: { name: guest.name, email: guest.email || null, company: guest.company || null, job_title: guest.job_title || null },
+                answers: { pos: a.epos, inventory: a.inventory, workforce: a.workforce },
+                ratings,
+            }),
+        })
+        if (!res.ok) console.error("[service-checkin] stackcollect ingest", res.status, (await res.text()).slice(0, 300))
+    } catch (e) {
+        console.error("[service-checkin] stackcollect ingest threw", String(e))
+    }
+}
+
 // ---- Handler ----------------------------------------------------------------
 
 Deno.serve(async (req) => {
@@ -380,6 +499,23 @@ Deno.serve(async (req) => {
             if (!guest) guest = (await fetchGuests(ev.id, true)).find((g) => g.id === guestId)
             if (!guest) return json({ error: "unknown_guest" }, 404, origin)
 
+            const answers: Answers = {
+                epos, inventory, workforce,
+                epos_score: operator && !NOT_A_PRODUCT.has(epos) ? score(body.epos_score) : null,
+                inventory_score: operator && !NOT_A_PRODUCT.has(inventory) ? score(body.inventory_score) : null,
+                workforce_score: operator && !NOT_A_PRODUCT.has(workforce) ? score(body.workforce_score) : null,
+            }
+
+            // Operators feed Intelligence. Reuse their submission if they've submitted before.
+            let submissionId: string | null = null
+            if (operator) {
+                const prev = await db(
+                    `service_tech_checks?select=submission_id&event_id=eq.${encodeURIComponent(ev.id)}&luma_guest_id=eq.${encodeURIComponent(guest.id)}`
+                )
+                const prevRows = prev.ok ? ((await prev.json()) as { submission_id: string | null }[]) : []
+                submissionId = await upsertSubmission(guest, answers, prevRows[0]?.submission_id ?? null)
+            }
+
             const row = {
                 event_id: ev.id,
                 event_name: ev.name,
@@ -394,6 +530,10 @@ Deno.serve(async (req) => {
                 epos: epos || null,
                 inventory: inventory || null,
                 workforce: workforce || null,
+                epos_score: answers.epos_score,
+                inventory_score: answers.inventory_score,
+                workforce_score: answers.workforce_score,
+                ...(submissionId ? { submission_id: submissionId } : {}),
                 entered_draw: operator,
                 updated_at: new Date().toISOString(),
             }
@@ -406,6 +546,7 @@ Deno.serve(async (req) => {
                 console.error("[service-checkin] insert failed", res.status, await res.text())
                 return json({ error: "save_failed" }, 500, origin)
             }
+            if (operator) await sendToStackCollect(ev, guest, answers, submissionId)
             return json(
                 { ok: true, first_name: guest.name.split(" ")[0], checked_in: guest.checked_in, check_in_url: guest.check_in_url },
                 200,

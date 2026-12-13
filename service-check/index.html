@@ -146,6 +146,16 @@
   .q-head h2 { margin: 0; }
   .q-head .tick { margin-left: auto; color: var(--lilac); font-weight: 600; font-size: 14px; }
   .chips { display: flex; flex-wrap: wrap; gap: 10px; }
+  .score { margin-top: 16px; }
+  .score-label { font-size: 15px; color: var(--soft); margin-bottom: 10px; }
+  .score-label span { color: #71717a; font-size: 13px; margin-left: 6px; }
+  .score-row { display: grid; grid-template-columns: repeat(11, minmax(0, 1fr)); gap: 6px; max-width: 640px; }
+  .num {
+    height: 52px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel);
+    font-size: 17px; font-weight: 600; color: var(--text);
+  }
+  .num[aria-pressed="true"] { background: var(--lilac); border-color: var(--lilac); color: #000; }
+  @media (max-width: 520px) { .score-row { gap: 4px; } .num { height: 44px; font-size: 15px; border-radius: 10px; } }
   .other-input {
     margin-top: 12px; width: 100%; height: 56px; border-radius: 14px;
     background: var(--panel); border: 1px solid var(--lilac); padding: 0 18px; font-size: 18px; outline: none;
@@ -300,15 +310,18 @@
   // Placeholder until Chris confirms the wording.
   const TERMS = "Open to hospitality operators only. One entry per guest. Winner drawn at random after the event and contacted by email. Terms apply.";
 
-  // Neutral, alphabetical, common UK hospitality providers. "Other" and "None" are added to every question.
+  // Neutral, alphabetical, common UK hospitality providers, spelt exactly as the Intelligence form
+  // spells them so scores land on the same product. "Other" and "None" are added to every question.
   const QUESTIONS = [
     { key: "epos", title: "Which EPOS do you use?",
-      options: ["Access EPOS", "Epos Now", "Lightspeed", "Square", "Tevalis", "Toast", "WRS", "Zonal"] },
+      options: ["Epos Now", "Kobas", "Lightspeed", "Square", "SumUp POS", "Tevalis", "Tissl", "Toast", "Vita Mojo", "WRS", "Zonal"] },
     { key: "inventory", title: "And for inventory?",
-      options: ["Apicbase", "Comtrex", "Kitchen CUT", "Marketman", "Nory", "Procure Wizard", "Built into my EPOS", "Spreadsheets"] },
+      options: ["Apicbase", "Fourth", "Growyze", "Kitchen CUT", "MarketMan", "Nory", "Procure Wizard", "Supy", "Built into my EPOS", "Spreadsheets"] },
     { key: "workforce", title: "And workforce management?",
-      options: ["Bizimply", "Deputy", "Fourth", "Harri", "Nory", "Planday", "RotaCloud", "Rotaready", "S4 Labour", "Workforce.com"] },
+      options: ["Bizimply", "Deputy", "Fourth", "Harri", "Nory", "Planday", "RotaCloud", "Rotaready", "s4labour", "Workforce"] },
   ];
+  // Answers that aren't a product, so there's nothing to score.
+  const NO_SCORE = new Set(["None", "Built into my EPOS", "Spreadsheets"]);
 
   const IDLE_MS = 90_000;          // questions screen resets if left alone
   const THANKS_MS = 7_000;         // thank-you screen returns to search
@@ -327,6 +340,7 @@
   let current = null;               // selected guest
   let answers = {};                 // key -> "Lightspeed" | "None" | "Other"
   let others = {};                  // key -> free text
+  let scores = {};                  // key -> 0..10 (optional)
   let isOperator = true;            // false: supplier/partner, enters the draw with no tech questions
   let idleTimer = null, thanksTimer = null;
 
@@ -531,7 +545,7 @@
 
   // ---- Questions ---------------------------------------------------------------
   function openQuestions(g) {
-    current = g; answers = {}; others = {};
+    current = g; answers = {}; others = {}; scores = {};
     // Default from the Luma ticket: "Supplier" (or partner/sponsor/paid) tickets aren't operators.
     setKind(!(g.paid || /supplier|partner|vendor|sponsor|exhibit/i.test(g.ticket_name || "")));
     const sub = [g.company, g.job_title].filter(Boolean).join(" · ") || maskEmail(g.email);
@@ -548,6 +562,10 @@
           <button class="chip ghost" data-v="None" aria-pressed="false">None</button>
         </div>
         <input class="other-input" hidden placeholder="Which one?" maxlength="60" autocomplete="off" autocapitalize="words" aria-label="Other ${esc(q.key)} system">
+        <div class="score" hidden>
+          <div class="score-label">Would you recommend it? <span>0 = never, 10 = definitely</span></div>
+          <div class="score-row">${Array.from({ length: 11 }, (_, n) => `<button class="num" data-s="${n}" aria-pressed="false" aria-label="${n} out of 10">${n}</button>`).join("")}</div>
+        </div>
       </div>`).join("");
     updateSubmit();
     show("sQuestions");
@@ -567,6 +585,16 @@
   });
 
   $("questions").addEventListener("click", (e) => {
+    const num = e.target.closest(".num");
+    if (num) {
+      const block = num.closest("[data-q]");
+      scores[block.dataset.q] = +num.dataset.s;
+      block.querySelectorAll(".num").forEach((b) => b.setAttribute("aria-pressed", String(b === num)));
+      const next = [...document.querySelectorAll("[data-q]")].find((b) => !answers[b.dataset.q]);
+      if (next && window.innerHeight < 1400) next.scrollIntoView({ behavior: "smooth", block: "center" });
+      bumpIdle();
+      return;
+    }
     const chip = e.target.closest(".chip");
     if (!chip) return;
     const block = chip.closest("[data-q]");
@@ -576,9 +604,13 @@
     block.querySelectorAll(".chip").forEach((c) => c.setAttribute("aria-pressed", String(c === chip)));
     const other = block.querySelector(".other-input");
     other.hidden = v !== "Other";
+    // A new pick clears the old score; show the score row only for an actual product.
+    delete scores[key];
+    block.querySelectorAll(".num").forEach((b) => b.setAttribute("aria-pressed", "false"));
+    block.querySelector(".score").hidden = NO_SCORE.has(v);
     if (v === "Other") { other.value = others[key] || ""; other.focus(); }
-    else {
-      // Move on to the next unanswered question.
+    else if (NO_SCORE.has(v)) {
+      // Nothing to score: move on to the next unanswered question.
       const next = [...document.querySelectorAll("[data-q]")].find((b) => !answers[b.dataset.q]);
       if (next && window.innerHeight < 1400) next.scrollIntoView({ behavior: "smooth", block: "center" });
     }
@@ -633,7 +665,8 @@
       await api("", {
         method: "POST",
         body: JSON.stringify(isOperator
-          ? { event: event.id, guest: current.id, operator: true, epos: valueFor("epos"), inventory: valueFor("inventory"), workforce: valueFor("workforce") }
+          ? { event: event.id, guest: current.id, operator: true, epos: valueFor("epos"), inventory: valueFor("inventory"), workforce: valueFor("workforce"),
+              epos_score: scores.epos ?? null, inventory_score: scores.inventory ?? null, workforce_score: scores.workforce ?? null }
           : { event: event.id, guest: current.id, operator: false }),
       });
       current.done = true;
