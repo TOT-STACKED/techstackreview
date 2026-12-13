@@ -465,7 +465,8 @@
     if (terms.length) rows = rows.filter((g) => terms.every((t) => g._s.includes(t)));
     const total = guests.length, done = guests.filter((g) => g.done).length;
     $("count").textContent = `${done} of ${total} done`;
-    const shown = rows.slice(0, 60);
+    // Show everyone (a few hundred rows is fine); only cap very large lists.
+    const shown = rows.slice(0, 1000);
     $("guests").innerHTML = shown.map((g) => {
       const sub = [g.company, g.job_title].filter(Boolean).join(" · ") || maskEmail(g.email);
       return `<li><button class="guest" data-id="${esc(g.id)}">
