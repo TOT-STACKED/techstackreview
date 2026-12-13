@@ -34,7 +34,7 @@
  *   LUMA_API_KEY_SERVICE   Luma API key for the SERVICE calendar. Falls back
  *                          to LUMA_API_KEY if the events are on that calendar.
  *   CHECKIN_EVENT_IDS      Optional, comma-separated evt-... ids. When unset,
- *                          events on the calendar from 12h ago to 14 days
+ *                          events on the calendar from 12h ago to 180 days
  *                          ahead are offered.
  * SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are provided by Supabase.
  *
@@ -172,7 +172,7 @@ async function listEvents(): Promise<EventInfo[]> {
         return out
     }
     const after = new Date(Date.now() - 12 * 3600_000).toISOString()
-    const before = new Date(Date.now() + 14 * 86400_000).toISOString()
+    const before = new Date(Date.now() + 180 * 86400_000).toISOString()
     const range = `after=${encodeURIComponent(after)}&before=${encodeURIComponent(before)}&pagination_limit=50`
     const body = await lumaTry(
         `/v1/calendars/events/list?${range}&sort_column=start_at&sort_direction=asc`,
