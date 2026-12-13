@@ -610,18 +610,18 @@
 
   // ---- Demo mode (no backend; for trying it out) -------------------------------
   const DEMO_GUESTS = [
-    ["Alex Morgan", "alex@harbourkitchen.co.uk", "Harbour Kitchen", "Operations Director"],
-    ["Priya Shah", "priya@spiceroute.co.uk", "Spice Route Group", "Head of Finance"],
-    ["Tom Ellis", "tom.ellis@gmail.com", "", ""],
-    ["Hannah Clarke", "hannah@thecornerpub.co.uk", "The Corner Pub Co", "Managing Director"],
-    ["Jamie O'Neill", "jamie@northernsmokehouse.com", "Northern Smokehouse", "General Manager"],
-    ["Sofia Rossi", "sofia@pastafresca.co.uk", "Pasta Fresca", "Founder"],
-    ["Ben Walker", "ben@greenleafcafes.co.uk", "Greenleaf Cafés", "Head of People"],
-    ["Chloé Martin", "chloe@lebistro.co.uk", "Le Bistro", "Owner"],
-    ["Daniel Okafor", "dan@firepitbbq.co.uk", "Firepit BBQ", "COO"],
-    ["Emma Hughes", "emma@coastalinns.co.uk", "Coastal Inns", "Area Manager"],
-    ["Marcus Lee", "marcus@noodlebar.co.uk", "Noodle Bar Ltd", "Head Chef"],
-    ["Rachel Green", "rachel@urbanbakery.co.uk", "Urban Bakery", "Finance Manager"],
+    ["Alex Morgan", "alex@example.com", "Harbour Kitchen", "Operations Director"],
+    ["Priya Shah", "priya@example.com", "Spice Route Group", "Head of Finance"],
+    ["Tom Ellis", "tom.ellis@example.com", "", ""],
+    ["Hannah Clarke", "hannah@example.com", "The Corner Pub Co", "Managing Director"],
+    ["Jamie O'Neill", "jamie@example.com", "Northern Smokehouse", "General Manager"],
+    ["Sofia Rossi", "sofia@example.com", "Pasta Fresca", "Founder"],
+    ["Ben Walker", "ben@example.com", "Greenleaf Cafés", "Head of People"],
+    ["Chloé Martin", "chloe@example.com", "Le Bistro", "Owner"],
+    ["Daniel Okafor", "dan@example.com", "Firepit BBQ", "COO"],
+    ["Emma Hughes", "emma@example.com", "Coastal Inns", "Area Manager"],
+    ["Marcus Lee", "marcus@example.com", "Noodle Bar Ltd", "Head Chef"],
+    ["Rachel Green", "rachel@example.com", "Urban Bakery", "Finance Manager"],
   ].map(([name, email, company, job_title], i) => ({ id: "gst-demo" + i, name, email, company, job_title, done: i === 2,
     checked_in: i === 2 || i === 7, check_in_url: "https://luma.com/check-in/evt-demo?pk=g-demo" + i }));
   async function demoApi(path, init) {
