@@ -1,0 +1,644 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="SERVICE check-in">
+<meta name="theme-color" content="#000000">
+<title>SERVICE · Tech check</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #000;
+    --panel: #111113;
+    --line: #27272a;
+    --text: #fff;
+    --muted: #a1a1aa;
+    --soft: #e4e4e7;
+    --lilac: #d6b3ff;
+    --lilac-dim: rgba(214, 179, 255, 0.14);
+    --danger: #ff8a8a;
+    --radius: 16px;
+    --pad: clamp(16px, 4vw, 40px);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); }
+  body {
+    font-family: Inter, system-ui, -apple-system, sans-serif;
+    font-size: 17px; line-height: 1.4;
+    min-height: 100dvh;
+    -webkit-font-smoothing: antialiased;
+    overscroll-behavior: none;
+  }
+  button, input { font: inherit; color: inherit; }
+  button { cursor: pointer; border: 0; background: none; touch-action: manipulation; }
+  [hidden] { display: none !important; }
+
+  .wrap { max-width: 920px; margin: 0 auto; padding: 0 var(--pad); }
+
+  header.top {
+    position: sticky; top: 0; z-index: 5;
+    background: rgba(0,0,0,0.92); backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--line);
+    padding-top: env(safe-area-inset-top);
+  }
+  header.top .wrap { display: flex; align-items: center; gap: 12px; height: 64px; }
+  .logo { height: 22px; width: auto; filter: invert(1); display: block; }
+  .tag { font-size: 13px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--lilac); }
+  .top .spacer { flex: 1; }
+  .event-name { font-size: 14px; color: var(--muted); max-width: 40vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .icon-btn {
+    min-width: 44px; height: 44px; border-radius: 12px; padding: 0 12px;
+    border: 1px solid var(--line); color: var(--soft); font-size: 14px; font-weight: 500;
+  }
+
+  h1 { font-size: clamp(30px, 5.4vw, 52px); line-height: 1.05; font-weight: 600; letter-spacing: -0.02em; margin: 0 0 10px; }
+  h2 { font-size: clamp(20px, 2.8vw, 26px); font-weight: 600; margin: 0 0 14px; letter-spacing: -0.01em; }
+  .lede { color: var(--muted); font-size: clamp(16px, 2vw, 19px); margin: 0; }
+  .lede b { color: var(--lilac); font-weight: 600; }
+
+  .screen { padding-top: clamp(20px, 4vw, 40px); padding-bottom: calc(120px + env(safe-area-inset-bottom)); }
+
+  /* Search */
+  .search {
+    position: sticky; top: calc(64px + env(safe-area-inset-top)); z-index: 4;
+    background: var(--bg); padding: 18px 0 12px;
+  }
+  .search input {
+    width: 100%; height: 64px; border-radius: var(--radius);
+    background: var(--panel); border: 1px solid var(--line);
+    padding: 0 20px 0 54px; font-size: 20px; outline: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22' fill='none' stroke='%23a1a1aa' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='10' cy='10' r='7'/%3E%3Cpath d='m15.5 15.5 5 5'/%3E%3C/svg%3E");
+    background-repeat: no-repeat; background-position: 18px center;
+  }
+  .search input:focus { border-color: var(--lilac); }
+  .filters { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; align-items: center; }
+  .count { color: var(--muted); font-size: 14px; margin-left: auto; }
+
+  .guests { list-style: none; padding: 0; margin: 4px 0 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .guest {
+    display: flex; align-items: center; gap: 16px; width: 100%; text-align: left;
+    background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 16px 18px; min-height: 76px;
+  }
+  .guest:active { border-color: var(--lilac); background: #17171a; }
+  .avatar {
+    flex: none; width: 46px; height: 46px; border-radius: 50%;
+    display: grid; place-items: center; font-weight: 600; font-size: 16px;
+    background: var(--lilac-dim); color: var(--lilac);
+  }
+  .g-main { flex: 1; min-width: 0; }
+  .g-name { font-size: 19px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .g-sub { color: var(--muted); font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .badge {
+    flex: none; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase;
+    border-radius: 999px; padding: 6px 10px; border: 1px solid var(--line); color: var(--muted);
+  }
+  .badge.done { color: #000; background: var(--lilac); border-color: var(--lilac); }
+  .badge.luma { color: var(--soft); }
+  .luma-link {
+    flex: none; display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px;
+    border-radius: 999px; border: 1px solid var(--lilac); color: var(--lilac);
+    font-size: 15px; font-weight: 600; text-decoration: none;
+  }
+  .luma-link.btn-size { min-height: 64px; padding: 0 26px; font-size: 18px; }
+  .luma-link.done { border-color: var(--line); color: var(--muted); pointer-events: none; }
+  @media (max-width: 520px) { .badge.luma { display: none; } }
+  .chev { flex: none; color: var(--muted); font-size: 22px; }
+  mark { background: none; color: var(--lilac); }
+
+  .empty { color: var(--muted); text-align: center; padding: 40px 10px; }
+
+  /* Chips */
+  .chip {
+    min-height: 52px; padding: 0 20px; border-radius: 999px;
+    border: 1px solid var(--line); background: var(--panel);
+    font-size: 17px; font-weight: 500; color: var(--text);
+    display: inline-flex; align-items: center; gap: 8px;
+  }
+  .chip.small { min-height: 40px; padding: 0 14px; font-size: 14px; }
+  .chip[aria-pressed="true"] { background: var(--lilac); border-color: var(--lilac); color: #000; font-weight: 600; }
+  .chip.ghost { background: transparent; color: var(--muted); }
+  .chip.ghost[aria-pressed="true"] { background: #fff; border-color: #fff; color: #000; }
+
+  /* Questions */
+  .who {
+    display: flex; align-items: center; gap: 16px; margin-bottom: 26px;
+    padding: 16px 18px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel);
+  }
+  .who .g-name { font-size: 21px; }
+  .q { padding: 22px 0; border-top: 1px solid var(--line); }
+  .q-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 14px; }
+  .q-num { color: var(--lilac); font-weight: 600; font-size: 14px; letter-spacing: .06em; }
+  .q-head h2 { margin: 0; }
+  .q-head .tick { margin-left: auto; color: var(--lilac); font-weight: 600; font-size: 14px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 10px; }
+  .other-input {
+    margin-top: 12px; width: 100%; height: 56px; border-radius: 14px;
+    background: var(--panel); border: 1px solid var(--lilac); padding: 0 18px; font-size: 18px; outline: none;
+  }
+
+  .bar {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 6;
+    background: linear-gradient(to top, #000 70%, rgba(0,0,0,0));
+    padding: 22px 0 calc(16px + env(safe-area-inset-bottom));
+  }
+  .bar .wrap { display: flex; gap: 12px; align-items: center; }
+  .btn {
+    height: 64px; border-radius: 999px; padding: 0 28px;
+    font-size: 19px; font-weight: 600;
+  }
+  .btn.primary { flex: 1; background: var(--lilac); color: #000; }
+  .btn.primary:disabled { background: #2a2a2e; color: #71717a; }
+  .btn.secondary { border: 1px solid var(--line); color: var(--soft); }
+  .btn.white { background: #fff; color: #000; }
+
+  /* Thanks */
+  .thanks { min-height: calc(100dvh - 64px); display: grid; place-items: center; text-align: center; padding: 40px 0; }
+  .thanks .big { font-size: clamp(40px, 8vw, 84px); line-height: 1; font-weight: 600; letter-spacing: -0.03em; margin: 18px 0 16px; }
+  .thanks .big span { color: var(--lilac); }
+  .ring {
+    width: 92px; height: 92px; border-radius: 50%; margin: 0 auto;
+    display: grid; place-items: center; background: var(--lilac); color: #000;
+  }
+  .small-print { color: #71717a; font-size: 13px; margin-top: 26px; }
+  .progress { height: 3px; background: var(--line); border-radius: 3px; margin: 34px auto 0; width: 220px; overflow: hidden; }
+  .progress i { display: block; height: 100%; background: var(--lilac); width: 100%; transform-origin: left; }
+
+  /* Setup */
+  .setup { max-width: 520px; margin: 0 auto; }
+  .field { margin-top: 22px; }
+  .field label { display: block; color: var(--muted); font-size: 14px; margin-bottom: 8px; }
+  .field input {
+    width: 100%; height: 60px; border-radius: 14px; background: var(--panel);
+    border: 1px solid var(--line); padding: 0 18px; font-size: 22px; letter-spacing: .1em; outline: none;
+  }
+  .field input:focus { border-color: var(--lilac); }
+  .events { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .error { color: var(--danger); margin-top: 14px; min-height: 1.4em; }
+  .demo-flag { background: var(--lilac); color: #000; text-align: center; font-size: 13px; font-weight: 600; padding: 6px; letter-spacing: .04em; }
+
+  .spinner { width: 28px; height: 28px; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--lilac); animation: spin .8s linear infinite; margin: 40px auto; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  @media (max-width: 520px) {
+    .event-name { display: none; }
+    .chip { min-height: 48px; padding: 0 16px; font-size: 16px; }
+    .btn { height: 58px; }
+    .guest { padding: 14px; gap: 12px; }
+    .avatar { width: 40px; height: 40px; font-size: 14px; }
+    .badge.todo { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="demo-flag" id="demoFlag" hidden>DEMO · made-up guests · nothing is saved</div>
+
+<header class="top">
+  <div class="wrap">
+    <img class="logo" src="https://framerusercontent.com/images/CxJeJxCUQA3wMKOVhq3KhUN90.png?width=436&height=113" alt="SERVICE">
+    <span class="tag">Tech check</span>
+    <span class="spacer"></span>
+    <span class="event-name" id="eventName"></span>
+    <button class="icon-btn" id="menuBtn" hidden aria-label="Change event or sign out">Staff</button>
+  </div>
+</header>
+
+<main>
+  <!-- Staff setup: PIN, then event -->
+  <section class="screen wrap" id="sSetup" hidden>
+    <div class="setup">
+      <h1>Staff set-up</h1>
+      <p class="lede">Enter the staff PIN once on this iPad. Then pick the event.</p>
+      <form id="pinForm" class="field">
+        <label for="pin">Staff PIN</label>
+        <input id="pin" type="password" inputmode="text" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <div class="bar" style="position:static;background:none;padding:18px 0 0"><button class="btn primary" style="width:100%">Continue</button></div>
+      </form>
+      <div id="eventPick" class="field" hidden>
+        <label>Which event?</label>
+        <div class="events" id="eventList"></div>
+      </div>
+      <div class="error" id="setupError" role="alert"></div>
+    </div>
+  </section>
+
+  <!-- 1. Find the guest -->
+  <section class="screen wrap" id="sSearch" hidden>
+    <h1>Win a trip to San Sebastián.</h1>
+    <p class="lede">Find your name, tell us three bits of tech you use, and <b>you're in the draw</b>. Takes 30 seconds.</p>
+    <div class="search">
+      <input id="q" type="search" placeholder="Search name, email or company" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-label="Search the guest list">
+      <div class="filters">
+        <button class="chip small" data-filter="todo" aria-pressed="true">Not done yet</button>
+        <button class="chip small" data-filter="all" aria-pressed="false">Everyone</button>
+        <span class="count" id="count"></span>
+      </div>
+    </div>
+    <div id="listLoading" class="spinner" hidden></div>
+    <ul class="guests" id="guests"></ul>
+    <p class="empty" id="empty" hidden>No one matches that. Try a first name, surname or company.</p>
+  </section>
+
+  <!-- 2. Three questions -->
+  <section class="screen wrap" id="sQuestions" hidden>
+    <div class="who" id="who"></div>
+    <div id="questions"></div>
+    <div class="bar">
+      <div class="wrap">
+        <button class="btn secondary" id="backBtn">Back</button>
+        <button class="btn primary" id="submitBtn" disabled>Enter the draw</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. Thank you -->
+  <section class="wrap" id="sThanks" hidden>
+    <div class="thanks">
+      <div>
+        <div class="ring" aria-hidden="true">
+          <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+        </div>
+        <div class="big" id="thanksTitle">You're in, <span>friend</span>.</div>
+        <p class="lede">You're entered into the draw to win a trip to <b>San Sebastián</b>. Good luck, and enjoy SERVICE.</p>
+        <div class="bar" style="position:static;background:none;padding:30px 0 0">
+          <div class="wrap" style="justify-content:center;flex-wrap:wrap"><span id="thanksLuma"></span><button class="btn white" id="nextBtn">Next guest</button></div>
+        </div>
+        <div class="progress"><i id="bar"></i></div>
+        <p class="small-print" id="terms"></p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+  // ---- Config ---------------------------------------------------------------
+  const API = "https://kohnakdevwfudzgfjmab.supabase.co/functions/v1/service-checkin";
+  // Placeholder until Chris confirms the wording.
+  const TERMS = "One entry per guest. Winner drawn at random after the event and contacted by email. Terms apply.";
+
+  // Neutral, alphabetical, common UK hospitality providers. "Other" and "None" are added to every question.
+  const QUESTIONS = [
+    { key: "epos", title: "Which EPOS do you use?",
+      options: ["Access EPOS", "Epos Now", "Lightspeed", "Square", "Tevalis", "Toast", "WRS", "Zonal"] },
+    { key: "inventory", title: "And for inventory?",
+      options: ["Apicbase", "Comtrex", "Kitchen CUT", "Marketman", "Nory", "Procure Wizard", "Built into my EPOS", "Spreadsheets"] },
+    { key: "workforce", title: "And workforce management?",
+      options: ["Bizimply", "Deputy", "Fourth", "Harri", "Nory", "Planday", "RotaCloud", "Rotaready", "S4 Labour", "Workforce.com"] },
+  ];
+
+  const IDLE_MS = 90_000;          // questions screen resets if left alone
+  const THANKS_MS = 7_000;         // thank-you screen returns to search
+
+  // ---- State ---------------------------------------------------------------
+  const params = new URLSearchParams(location.search);
+  const DEMO = params.get("demo") === "1";
+  const store = (() => {
+    try { const s = DEMO ? sessionStorage : localStorage; s.getItem("x"); return s; }
+    catch { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: (k) => m.delete(k) }; }
+  })();
+  let pin = store.getItem("svc_pin") || "";
+  let event = null;                 // {id, name}
+  let guests = [];
+  let filter = "todo";
+  let current = null;               // selected guest
+  let answers = {};                 // key -> "Lightspeed" | "None" | "Other"
+  let others = {};                  // key -> free text
+  let idleTimer = null, thanksTimer = null;
+
+  const $ = (id) => document.getElementById(id);
+  const screens = ["sSetup", "sSearch", "sQuestions", "sThanks"];
+  function show(id) {
+    screens.forEach((s) => ($(s).hidden = s !== id));
+    $("menuBtn").hidden = id === "sSetup";
+    window.scrollTo(0, 0);
+  }
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const norm = (s) => String(s ?? "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+  const initials = (n) => n.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || "?";
+  function maskEmail(e) {
+    if (!e || !e.includes("@")) return "";
+    const [u, d] = e.split("@");
+    return (u.length <= 2 ? u[0] : u.slice(0, 2)) + "•••@" + d;
+  }
+
+  // ---- API -------------------------------------------------------------------
+  async function api(path, init = {}) {
+    if (DEMO) return demoApi(path, init);
+    const res = await fetch(API + path, {
+      ...init,
+      headers: { "content-type": "application/json", "x-checkin-pin": pin, ...(init.headers || {}) },
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) { const err = new Error(body.error || "error " + res.status); err.status = res.status; err.body = body; throw err; }
+    return body;
+  }
+
+  // ---- Setup -------------------------------------------------------------------
+  function setupError(msg) { $("setupError").textContent = msg || ""; }
+
+  async function loadEvents() {
+    setupError("");
+    $("pinForm").hidden = true;
+    $("eventPick").hidden = false;
+    $("eventList").innerHTML = '<div class="spinner"></div>';
+    try {
+      const { events } = await api("?op=events");
+      const want = params.get("event") || store.getItem("svc_event");
+      const match = events.find((e) => e.id === want);
+      if (match) return startEvent(match);
+      if (events.length === 1) return startEvent(events[0]);
+      if (!events.length) {
+        $("eventList").innerHTML = "";
+        return setupError("No upcoming events found on the Luma calendar.");
+      }
+      $("eventList").innerHTML = events.map((e, i) => {
+        const when = e.start_at ? new Date(e.start_at).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
+        return `<button class="guest" data-i="${i}"><div class="g-main"><div class="g-name">${esc(e.name)}</div><div class="g-sub">${esc(when)}</div></div><span class="chev">›</span></button>`;
+      }).join("");
+      $("eventList").onclick = (ev) => {
+        const b = ev.target.closest("[data-i]");
+        if (b) startEvent(events[+b.dataset.i]);
+      };
+    } catch (err) {
+      handleAuthError(err);
+    }
+  }
+
+  function handleAuthError(err) {
+    $("eventList").innerHTML = "";
+    if (err.status === 401) {
+      pin = ""; store.removeItem("svc_pin");
+      $("pinForm").hidden = false; $("eventPick").hidden = true;
+      show("sSetup");
+      setupError("That PIN didn't work.");
+    } else if (err.status === 429) {
+      setupError("Too many tries. Wait five minutes and try again.");
+      $("pinForm").hidden = false; $("eventPick").hidden = true; show("sSetup");
+    } else if (err.status === 503) {
+      setupError("Not switched on yet: " + ((err.body && err.body.missing) || []).join(", ") + " still to be added.");
+      $("pinForm").hidden = false; $("eventPick").hidden = true; show("sSetup");
+    } else {
+      setupError("Couldn't reach Luma. Check the Wi-Fi and try again.");
+    }
+  }
+
+  $("pinForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    pin = $("pin").value.trim();
+    if (!pin) return setupError("Enter the PIN.");
+    store.setItem("svc_pin", pin);
+    $("pin").value = "";
+    loadEvents();
+  });
+
+  $("menuBtn").addEventListener("click", () => {
+    const choice = confirm("Staff menu\n\nOK = change event\nCancel = stay here");
+    if (!choice) return;
+    store.removeItem("svc_event");
+    event = null; guests = [];
+    $("eventName").textContent = "";
+    if (params.has("event")) { params.delete("event"); history.replaceState(null, "", "?" + params.toString()); }
+    show("sSetup");
+    loadEvents();
+  });
+
+  async function startEvent(ev) {
+    event = ev;
+    store.setItem("svc_event", ev.id);
+    $("eventName").textContent = ev.name;
+    show("sSearch");
+    await loadGuests();
+  }
+
+  // ---- Guest list ------------------------------------------------------------
+  async function loadGuests(fresh = false) {
+    $("listLoading").hidden = guests.length > 0;
+    try {
+      const body = await api(`?op=guests&event=${encodeURIComponent(event.id)}${fresh ? "&fresh=1" : ""}`);
+      guests = body.guests.map((g) => ({ ...g, _s: norm([g.name, g.email, g.company, g.job_title].join(" ")) }));
+      renderList();
+    } catch (err) {
+      if (err.status === 401 || err.status === 503) { show("sSetup"); return handleAuthError(err); }
+      $("empty").hidden = false;
+      $("empty").textContent = "Couldn't load the guest list. Pull down or tap Staff to retry.";
+    } finally {
+      $("listLoading").hidden = true;
+    }
+  }
+
+  function highlight(text, terms) {
+    let out = esc(text);
+    for (const t of terms) {
+      if (t.length < 2) continue;
+      const re = new RegExp("(" + t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ")", "ig");
+      out = out.replace(re, "<mark>$1</mark>");
+    }
+    return out;
+  }
+
+  function renderList() {
+    const q = norm($("q").value.trim());
+    const terms = q.split(/\s+/).filter(Boolean);
+    let rows = guests;
+    if (filter === "todo" && !terms.length) rows = rows.filter((g) => !g.done);
+    if (terms.length) rows = rows.filter((g) => terms.every((t) => g._s.includes(t)));
+    const total = guests.length, done = guests.filter((g) => g.done).length;
+    $("count").textContent = `${done} of ${total} done`;
+    const shown = rows.slice(0, 60);
+    $("guests").innerHTML = shown.map((g) => {
+      const sub = [g.company, g.job_title].filter(Boolean).join(" · ") || maskEmail(g.email);
+      return `<li><button class="guest" data-id="${esc(g.id)}">
+        <span class="avatar">${esc(initials(g.name))}</span>
+        <span class="g-main"><div class="g-name">${highlight(g.name, terms)}</div><div class="g-sub">${highlight(sub, terms)}</div></span>
+        ${g.checked_in ? '<span class="badge luma">On Luma ✓</span>' : ""}
+        ${g.done ? '<span class="badge done">Entered</span>' : '<span class="badge todo">Tap</span>'}
+        <span class="chev">›</span></button></li>`;
+    }).join("");
+    $("empty").hidden = rows.length > 0;
+    $("empty").textContent = filter === "todo" && !terms.length && total
+      ? "Everyone's done. Switch to Everyone to see them."
+      : "No one matches that. Try a first name, surname or company.";
+  }
+
+  $("q").addEventListener("input", renderList);
+  document.querySelector(".filters").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-filter]");
+    if (!b) return;
+    filter = b.dataset.filter;
+    document.querySelectorAll("[data-filter]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+    renderList();
+  });
+  $("guests").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-id]");
+    if (!b) return;
+    const g = guests.find((x) => x.id === b.dataset.id);
+    if (g) openQuestions(g);
+  });
+
+  // Luma's API can't write a check-in, so this opens the guest's own Luma check-in
+  // link (what their QR code opens). On an iPad signed in to Luma as a host, that
+  // checks them in.
+  function lumaLink(g) {
+    if (g.checked_in) return '<span class="luma-link done">Checked in ✓</span>';
+    if (!g.check_in_url) return "";
+    return `<a class="luma-link" href="${esc(g.check_in_url)}" target="_blank" rel="noopener" data-luma="${esc(g.id)}">Check in on Luma</a>`;
+  }
+  document.addEventListener("click", (e) => {
+    const a = e.target.closest("[data-luma]");
+    if (!a) return;
+    const g = guests.find((x) => x.id === a.dataset.luma);
+    if (g) g.checked_in = true;          // optimistic; the next list refresh confirms it from Luma
+    setTimeout(() => { a.outerHTML = '<span class="luma-link done">Checked in ✓</span>'; }, 300);
+  });
+
+  // ---- Questions ---------------------------------------------------------------
+  function openQuestions(g) {
+    current = g; answers = {}; others = {};
+    const sub = [g.company, g.job_title].filter(Boolean).join(" · ") || maskEmail(g.email);
+    $("who").innerHTML = `<span class="avatar">${esc(initials(g.name))}</span>
+      <span class="g-main"><div class="g-name">${esc(g.name)}</div><div class="g-sub">${esc(sub)}</div></span>
+      ${g.done ? '<span class="badge done">Already entered</span>' : ""}
+      ${lumaLink(g)}`;
+    $("questions").innerHTML = QUESTIONS.map((q, i) => `
+      <div class="q" data-q="${q.key}">
+        <div class="q-head"><span class="q-num">${i + 1}/3</span><h2>${esc(q.title)}</h2><span class="tick" hidden>✓</span></div>
+        <div class="chips">
+          ${q.options.map((o) => `<button class="chip" data-v="${esc(o)}" aria-pressed="false">${esc(o)}</button>`).join("")}
+          <button class="chip" data-v="Other" aria-pressed="false">Other…</button>
+          <button class="chip ghost" data-v="None" aria-pressed="false">None</button>
+        </div>
+        <input class="other-input" hidden placeholder="Which one?" maxlength="60" autocomplete="off" autocapitalize="words" aria-label="Other ${esc(q.key)} system">
+      </div>`).join("");
+    updateSubmit();
+    show("sQuestions");
+    bumpIdle();
+  }
+
+  $("questions").addEventListener("click", (e) => {
+    const chip = e.target.closest(".chip");
+    if (!chip) return;
+    const block = chip.closest("[data-q]");
+    const key = block.dataset.q;
+    const v = chip.dataset.v;
+    answers[key] = v;
+    block.querySelectorAll(".chip").forEach((c) => c.setAttribute("aria-pressed", String(c === chip)));
+    const other = block.querySelector(".other-input");
+    other.hidden = v !== "Other";
+    if (v === "Other") { other.value = others[key] || ""; other.focus(); }
+    else {
+      // Move on to the next unanswered question.
+      const next = [...document.querySelectorAll("[data-q]")].find((b) => !answers[b.dataset.q]);
+      if (next && window.innerHeight < 1400) next.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+    updateSubmit();
+    bumpIdle();
+  });
+  $("questions").addEventListener("input", (e) => {
+    if (!e.target.classList.contains("other-input")) return;
+    others[e.target.closest("[data-q]").dataset.q] = e.target.value;
+    updateSubmit();
+    bumpIdle();
+  });
+
+  function valueFor(key) {
+    const a = answers[key];
+    if (!a) return "";
+    if (a === "Other") { const t = (others[key] || "").trim(); return t ? "Other: " + t : ""; }
+    return a;
+  }
+  function updateSubmit() {
+    let n = 0;
+    document.querySelectorAll("[data-q]").forEach((b) => {
+      const ok = !!valueFor(b.dataset.q);
+      b.querySelector(".tick").hidden = !ok;
+      if (ok) n++;
+    });
+    $("submitBtn").disabled = n < 3;
+    $("submitBtn").textContent = n < 3 ? `Answer ${3 - n} more` : "Enter the draw";
+  }
+
+  function bumpIdle() {
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => { if (!$("sQuestions").hidden) backToSearch(); }, IDLE_MS);
+  }
+
+  function backToSearch() {
+    clearTimeout(idleTimer); clearTimeout(thanksTimer);
+    current = null;
+    $("q").value = "";
+    renderList();
+    show("sSearch");
+  }
+  $("backBtn").addEventListener("click", backToSearch);
+  $("nextBtn").addEventListener("click", backToSearch);
+
+  $("submitBtn").addEventListener("click", async () => {
+    if (!current) return;
+    const btn = $("submitBtn");
+    btn.disabled = true; btn.textContent = "Saving…";
+    try {
+      await api("", {
+        method: "POST",
+        body: JSON.stringify({ event: event.id, guest: current.id, epos: valueFor("epos"), inventory: valueFor("inventory"), workforce: valueFor("workforce") }),
+      });
+      current.done = true;
+      const first = current.name.split(" ")[0] || "friend";
+      $("thanksTitle").innerHTML = `You're in, <span>${esc(first)}</span>.`;
+      $("thanksLuma").innerHTML = lumaLink(current).replace("luma-link", "luma-link btn-size");
+      show("sThanks");
+      clearTimeout(idleTimer);
+      const bar = $("bar");
+      bar.style.transition = "none"; bar.style.transform = "scaleX(1)";
+      requestAnimationFrame(() => requestAnimationFrame(() => { bar.style.transition = `transform ${THANKS_MS}ms linear`; bar.style.transform = "scaleX(0)"; }));
+      thanksTimer = setTimeout(backToSearch, THANKS_MS);
+      loadGuests(false);
+    } catch (err) {
+      btn.disabled = false;
+      btn.textContent = err.status === 401 ? "PIN expired, tap Staff" : "Didn't save. Tap to try again";
+    }
+  });
+
+  $("terms").textContent = TERMS;
+
+  // ---- Demo mode (no backend; for trying it out) -------------------------------
+  const DEMO_GUESTS = [
+    ["Alex Morgan", "alex@harbourkitchen.co.uk", "Harbour Kitchen", "Operations Director"],
+    ["Priya Shah", "priya@spiceroute.co.uk", "Spice Route Group", "Head of Finance"],
+    ["Tom Ellis", "tom.ellis@gmail.com", "", ""],
+    ["Hannah Clarke", "hannah@thecornerpub.co.uk", "The Corner Pub Co", "Managing Director"],
+    ["Jamie O'Neill", "jamie@northernsmokehouse.com", "Northern Smokehouse", "General Manager"],
+    ["Sofia Rossi", "sofia@pastafresca.co.uk", "Pasta Fresca", "Founder"],
+    ["Ben Walker", "ben@greenleafcafes.co.uk", "Greenleaf Cafés", "Head of People"],
+    ["Chloé Martin", "chloe@lebistro.co.uk", "Le Bistro", "Owner"],
+    ["Daniel Okafor", "dan@firepitbbq.co.uk", "Firepit BBQ", "COO"],
+    ["Emma Hughes", "emma@coastalinns.co.uk", "Coastal Inns", "Area Manager"],
+    ["Marcus Lee", "marcus@noodlebar.co.uk", "Noodle Bar Ltd", "Head Chef"],
+    ["Rachel Green", "rachel@urbanbakery.co.uk", "Urban Bakery", "Finance Manager"],
+  ].map(([name, email, company, job_title], i) => ({ id: "gst-demo" + i, name, email, company, job_title, done: i === 2,
+    checked_in: i === 2 || i === 7, check_in_url: "https://luma.com/check-in/evt-demo?pk=g-demo" + i }));
+  async function demoApi(path, init) {
+    await new Promise((r) => setTimeout(r, 250));
+    if (path.includes("op=events")) return { events: [{ id: "evt-demo", name: "SERVICE (demo)", start_at: new Date().toISOString() }] };
+    if (path.includes("op=guests")) return { event: { id: "evt-demo", name: "SERVICE (demo)" }, guests: DEMO_GUESTS.map((g) => ({ ...g })) };
+    const body = JSON.parse(init.body);
+    const g = DEMO_GUESTS.find((x) => x.id === body.guest); if (g) g.done = true;
+    console.log("[demo] would save", body);
+    return { ok: true };
+  }
+
+  // ---- Boot ------------------------------------------------------------------
+  if (DEMO) { $("demoFlag").hidden = false; pin = "demo"; }
+  show("sSetup");
+  if (pin) loadEvents();
+})();
+</script>
+</body>
+</html>
