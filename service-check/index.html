@@ -250,7 +250,11 @@
     </div>
     <div id="listLoading" class="spinner" hidden></div>
     <ul class="guests" id="guests"></ul>
-    <p class="empty" id="empty" hidden>No one matches that. Try a first name, surname or company.</p>
+    <p class="empty" id="more" hidden></p>
+    <div class="empty" id="empty" hidden>
+      <p id="emptyText">No one matches that.</p>
+      <button class="chip small" id="refreshBtn">Refresh list from Luma</button>
+    </div>
   </section>
 
   <!-- 2. Three questions -->
@@ -441,7 +445,7 @@
     } catch (err) {
       if (err.status === 401 || err.status === 503) { show("sSetup"); return handleAuthError(err); }
       $("empty").hidden = false;
-      $("empty").textContent = "Couldn't load the guest list. Pull down or tap Staff to retry.";
+      $("emptyText").textContent = "Couldn't load the guest list. Check the Wi-Fi, then refresh.";
     } finally {
       $("listLoading").hidden = true;
     }
@@ -465,8 +469,8 @@
     if (terms.length) rows = rows.filter((g) => terms.every((t) => g._s.includes(t)));
     const total = guests.length, done = guests.filter((g) => g.done).length;
     $("count").textContent = `${done} of ${total} done`;
-    // Show everyone (a few hundred rows is fine); only cap very large lists.
-    const shown = rows.slice(0, 1000);
+    // Searching narrows this fast; unfiltered, show the first 400 so a 1,000+ list stays smooth on an iPad.
+    const shown = terms.length ? rows : rows.slice(0, 400);
     $("guests").innerHTML = shown.map((g) => {
       const sub = [g.company, g.job_title].filter(Boolean).join(" · ") || maskEmail(g.email);
       return `<li><button class="guest" data-id="${esc(g.id)}">
@@ -476,13 +480,25 @@
         ${g.done ? '<span class="badge done">Entered</span>' : '<span class="badge todo">Tap</span>'}
         <span class="chev">›</span></button></li>`;
     }).join("");
+    const more = rows.length - shown.length;
+    $("more").hidden = more <= 0;
+    $("more").textContent = `+ ${more} more. Type a name to find them.`;
     $("empty").hidden = rows.length > 0;
-    $("empty").textContent = filter === "todo" && !terms.length && total
+    $("emptyText").textContent = filter === "todo" && !terms.length && total
       ? "Everyone's done. Switch to Everyone to see them."
-      : "No one matches that. Try a first name, surname or company.";
+      : "No one matches that. Try a first name, surname or company. Just registered? Refresh the list.";
   }
 
   $("q").addEventListener("input", renderList);
+  $("refreshBtn").addEventListener("click", async () => {
+    $("refreshBtn").textContent = "Refreshing…";
+    await loadGuests(true);
+    $("refreshBtn").textContent = "Refresh list from Luma";
+  });
+  // Keep up with new Luma registrations: refresh every 2 minutes while the list is on screen,
+  // and whenever the iPad wakes up or the tab comes back.
+  setInterval(() => { if (event && !$("sSearch").hidden) loadGuests(true); }, 120_000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && event && !$("sSearch").hidden) loadGuests(true); });
   document.querySelector(".filters").addEventListener("click", (e) => {
     const b = e.target.closest("[data-filter]");
     if (!b) return;
