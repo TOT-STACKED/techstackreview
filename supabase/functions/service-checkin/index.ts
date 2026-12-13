@@ -25,10 +25,12 @@
  * Intelligence: each operator's answers and 0-10 scores are also written to
  * public.submissions in the same shape as the Intelligence form (stack +
  * product_nps). Its insert trigger then does what it does for the form:
- * Slack, Airtable Master Lead Sheet and Zoho. A second submit updates that
- * same submission (no second Slack post). If STACKCOLLECT_INGEST_URL and
- * STACKCOLLECT_INGEST_SECRET are set, the scores are also sent to the
- * StackCollect (Lovable) app so they count towards each product's score.
+ * Slack, Airtable Master Lead Sheet and Zoho, and slack-notify copies it to
+ * StackCollect (business_submissions + nps_scores, source techstackreview),
+ * so the scores count towards each product's Stacked Score. Don't also send
+ * them to StackCollect directly: they would count twice. A second submit
+ * updates the same submission here but doesn't re-sync StackCollect (the
+ * trigger is insert-only), so StackCollect keeps the first answers.
  *
  * Luma check-in: Luma's public API can read check-ins (event_tickets[].
  * checked_in_at) but has no endpoint to write one. So the page offers the
@@ -42,9 +44,6 @@
  *   CHECKIN_PIN            Staff PIN for the iPad. Use 6+ characters.
  *   LUMA_API_KEY_SERVICE   Luma API key for the SERVICE calendar. Falls back
  *                          to LUMA_API_KEY if the events are on that calendar.
- *   STACKCOLLECT_INGEST_URL / STACKCOLLECT_INGEST_SECRET
- *                          Optional. The Lovable ingest endpoint and its
- *                          shared secret (sent as x-ingest-secret).
  *   CHECKIN_EVENT_IDS      Optional, comma-separated evt-... ids. When unset,
  *                          events on the calendar from 12h ago to 180 days
  *                          ahead are offered.
@@ -62,8 +61,6 @@ const EVENT_IDS = (Deno.env.get("CHECKIN_EVENT_IDS") ?? "")
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean)
-const INGEST_URL = Deno.env.get("STACKCOLLECT_INGEST_URL") ?? ""
-const INGEST_SECRET = Deno.env.get("STACKCOLLECT_INGEST_SECRET") ?? ""
 const LUMA = "https://public-api.luma.com"
 
 const ALLOWED_ORIGINS = [
@@ -410,37 +407,6 @@ async function upsertSubmission(guest: Guest, a: Answers, existingId: string | n
     return created?.id ?? null
 }
 
-/** Optional: hand the scores to StackCollect (Lovable) so they count towards each product's score. */
-async function sendToStackCollect(ev: EventInfo, guest: Guest, a: Answers, submissionId: string | null) {
-    if (!INGEST_URL || !INGEST_SECRET) return
-    const ratings = ([
-        ["pos", a.epos, a.epos_score],
-        ["inventory", a.inventory, a.inventory_score],
-        ["workforce", a.workforce, a.workforce_score],
-    ] as const)
-        .map(([category, ans, sc]) => ({ category, product: productName(ans), score: sc }))
-        .filter((r) => r.product && r.score !== null)
-    try {
-        const res = await fetch(INGEST_URL, {
-            method: "POST",
-            headers: { "Content-Type": "application/json", "x-ingest-secret": INGEST_SECRET },
-            body: JSON.stringify({
-                source: "service-checkin",
-                external_id: `service-checkin:${ev.id}:${guest.id}`,
-                submission_id: submissionId,
-                submitted_at: new Date().toISOString(),
-                event: { id: ev.id, name: ev.name },
-                contact: { name: guest.name, email: guest.email || null, company: guest.company || null, job_title: guest.job_title || null },
-                answers: { pos: a.epos, inventory: a.inventory, workforce: a.workforce },
-                ratings,
-            }),
-        })
-        if (!res.ok) console.error("[service-checkin] stackcollect ingest", res.status, (await res.text()).slice(0, 300))
-    } catch (e) {
-        console.error("[service-checkin] stackcollect ingest threw", String(e))
-    }
-}
-
 // ---- Handler ----------------------------------------------------------------
 
 Deno.serve(async (req) => {
@@ -546,7 +512,6 @@ Deno.serve(async (req) => {
                 console.error("[service-checkin] insert failed", res.status, await res.text())
                 return json({ error: "save_failed" }, 500, origin)
             }
-            if (operator) await sendToStackCollect(ev, guest, answers, submissionId)
             return json(
                 { ok: true, first_name: guest.name.split(" ")[0], checked_in: guest.checked_in, check_in_url: guest.check_in_url },
                 200,
